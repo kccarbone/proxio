@@ -1,3 +1,5 @@
+#!/usr/bin/env node
+
 // Dependencies
 const os = require('os');
 const fs = require('fs');
@@ -14,6 +16,7 @@ const certsDir = process.env.CERT_DIR || '/etc/nginx/certs';
 const acmeDir = process.env.ACME_DIR || '/root/.acme.sh';
 
 // Global vars
+const prompt = inquirer.createPromptModule();
 const localStateFile = path.resolve(__dirname, './localstate.json');
 let localState = {};
 const siteTemplateFile = path.resolve(__dirname, './site-template.txt');
@@ -75,7 +78,7 @@ async function run() {
 
 async function mainMenu(message) {
   console.log('');
-  const { action } = await inquirer.prompt({
+  const { action } = await prompt({
     message,
     name: 'action',
     type: 'list',
@@ -98,15 +101,17 @@ async function reloadNginx() {
 }
 
 async function acmeCmd(args) {
+  //args += ' --debug 3';
   const argArray = args.split(' ');
   const options = { stdio: 'inherit' };
+  console.log(`${acmeDir}/acme.sh ${args}`);
   return new Promise(r => proc.spawn(`${acmeDir}/acme.sh`, argArray, options).on('close', r));
 }
 
 async function verifyAccount() {
   if (!fs.existsSync(`${acmeDir}/ca`)) {
     console.log(chalk.bold.gray('\n  Please provide ZeroSSL API creds:'));
-    const creds = await inquirer.prompt([
+    const creds = await prompt([
       { name: 'eab-kid', type: 'input' },
       { name: 'eab-hmac-key', type: 'input' },
     ]);
@@ -127,7 +132,7 @@ async function AddSite() {
   await verifyAccount();
 
   console.log(chalk.bold.gray('\n  New site'));
-  const opts = await inquirer.prompt([
+  const opts = await prompt([
     { message: 'Domain name:', name: 'domain', type: 'input' },
     { message: 'Cert name:', name: 'cert', type: 'input', default: x => x.domain },
     { message: 'Cloudflare token:', name: 'cfToken', type: 'input', default: localState.cfToken },
@@ -155,11 +160,17 @@ async function AddSite() {
 
   process.stdout.write(`${chalk.magenta('-')} ${chalk.bold('Saving configuration...')}`);
 
-  const siteEntry = siteTemplate
+  let siteEntry = siteTemplate
     .replace(/@@DOMAIN/g, opts.domain)
     .replace(/@@CERT/g, opts.cert)
     .replace(/@@IP/g, opts.proxyIp)
     .replace(/@@PORT/g, opts.proxyPort);
+
+  if (opts.proxyPort === '443') {
+    siteEntry = siteEntry
+      .replace(/http:\/\//g, 'https://')
+      .replace(`${opts.proxyIp}:${opts.proxyPort}`, opts.proxyIp);
+  }
 
   await fs.promises.writeFile(`${nginxDir}/${opts.domain}.conf`, siteEntry);
   console.log(`${chalk.bold.green('Done')}`);
@@ -171,7 +182,7 @@ async function AddSite() {
 
 async function RemoveSite() {
   console.log(chalk.bold.gray('\n  Remove site'));
-  const { target } = await inquirer.prompt({
+  const { target } = await prompt({
     message: 'Site: ',
     name: 'target',
     type: 'list',
@@ -194,7 +205,7 @@ async function RemoveSite() {
 
 async function EnableCron() {
   console.log(chalk.bold.gray('\n  Enable CRON'));
-  const opts = await inquirer.prompt([{
+  const opts = await prompt([{
     message: 'Cron schedule: ',
     name: 'schedule',
     type: 'input',
