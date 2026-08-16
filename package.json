@@ -1,19 +1,30 @@
 {
   "name": "proxio",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "A simple reverse-proxy utility for testing domains locally.",
   "author": "Kyle Carbone",
   "license": "MIT",
+  "type": "module",
+  "main": "index.ts",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kccarbone/proxio.git"
   },
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.ts",
+    "renew": "node index.ts renew",
+    "check": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22.18.0"
   },
   "dependencies": {
-    "chalk": "^4.1.2",
-    "inquirer": "^12.9.6",
-    "rimraf": "^6.0.1"
+    "@inquirer/prompts": "^8.5.2",
+    "acme-client": "^5.4.0",
+    "chalk": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.2.0",
+    "typescript": "^5.9.3"
   }
 }
