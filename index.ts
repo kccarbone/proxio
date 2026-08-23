@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import { stdout } from 'node:process';
 import { spawnSync } from 'node:child_process';
 import chalk from 'chalk';
+import Glyph from './lib/glyphs.ts';
 import InteractiveSession from './lib/interactive.ts';
 import { select } from '@inquirer/prompts';
 import { loadConfig } from './lib/config.ts';
@@ -76,7 +77,7 @@ function handleError(error: Error) {
     process.exit(0);
   }
 
-  console.error(`\n${chalk.red('✗')} ${chalk.bold(error.message)}`);
+  console.error(`\n${Glyph.Fail} ${chalk.bold(error.message)}`);
   process.exit(1);
 }
 
@@ -139,7 +140,7 @@ async function OLDmain(): Promise<void> {
         throw error;
       }
 
-      console.log(`\n${chalk.red('✗')} ${chalk.bold((error as Error).message)}`);
+      console.log(`\n${Glyph.Fail} ${chalk.bold((error as Error).message)}`);
     }
   }
 

@@ -14,10 +14,15 @@ nginx configs, gets free SSL certificates from ZeroSSL, and keeps them renewed.
 ### Setup
 
 ```bash
-git clone https://github.com/kccarbone/proxio.git && cd proxio && npm install && cp env.example.json env.json
+git clone https://github.com/kccarbone/proxio.git && cd proxio && ./install.sh
 ```
 
-Then fill in `env.json`:
+The installer sets up nginx and node if they're missing, installs the project's
+dependencies, walks through creating `env.json`, and adds a `proxio` alias to
+your `~/.bash_profile`. It's safe to re-run at any time.
+
+Prefer to do it by hand? Run `npm install`, copy `env.example.json` to
+`env.json`, and fill in the values:
 
 | Setting | Description |
 | --- | --- |
@@ -60,7 +65,9 @@ When adding a site you'll be asked for:
 ### Automatic renewals
 
 Each site renews using the same verification method it was registered with.
-Run a headless renewal check (exits non-zero if anything failed):
+The installer offers to schedule this for you — a crontab entry that runs the
+renewal check every night at midnight. To check manually instead (exits
+non-zero if anything failed):
 
 ```bash
 npm run renew

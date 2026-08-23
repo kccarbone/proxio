@@ -1,4 +1,5 @@
 import chalk from 'chalk';
+import Glyph from './glyphs.ts';
 import {
   certificateCovers,
   daysUntilExpiry,
@@ -62,10 +63,10 @@ export async function printSystemStatus() {
   const nginxRunning = await isNginxRunning();
 
   if (nginxRunning) {
-    console.log(` ${chalk.green('●')} nginx is running`);
+    console.log(` ${chalk.green(Glyph.Bullet)} nginx is running`);
   }
   else {
-    console.log(` ${chalk.red('●')} nginx is NOT running — start it with: systemctl start nginx`);
+    console.log(` ${chalk.red(Glyph.Bullet)} nginx is NOT running — start it with: systemctl start nginx`);
     console.log(chalk.gray('   (certificate requests and config reloads will fail until it is)'));
   }
 }
@@ -100,7 +101,7 @@ export async function printSiteList(config: Config, sites: SiteRecord[]): Promis
     return Math.max(header.length, ...cellWidths);
   });
 
-  // Header row ("   " lines up with " ● " on the data rows)
+  // Header row ("   " lines up with bullet icon on the data rows)
   const headerLine = headers.map((header, column) => (
     chalk.bgWhite.black(header.padEnd(widths[column] + 1))
   )).join(' ');
@@ -108,9 +109,9 @@ export async function printSiteList(config: Config, sites: SiteRecord[]): Promis
 
   for (const row of rows) {
     const indicator =
-      row.level === 'ok' ? chalk.green('●')
-      : row.level === 'renewDue' ? chalk.yellow('●')
-      : chalk.red('●');
+      row.level === 'ok' ? chalk.green(Glyph.Bullet)
+      : row.level === 'renewDue' ? chalk.yellow(Glyph.Bullet)
+      : chalk.red(Glyph.Bullet);
 
     // Pad every column except the last, so lines don't carry trailing spaces
     const padded = row.cells.map((cell, column) => (

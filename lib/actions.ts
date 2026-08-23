@@ -1,4 +1,5 @@
 import chalk from 'chalk';
+import Glyph from './glyphs.ts';
 import { input, select, confirm, Separator } from '@inquirer/prompts';
 import { requestCertificate } from './acme.ts';
 import { assertCloudflareConfigured } from './cloudflare.ts';
@@ -42,7 +43,7 @@ const defaultTargetPort = undefined;
 /* ------------------------------------------------------------------ */
 
 export async function addSite(config: Config, sites: SiteRecord[]): Promise<SiteRecord[]> {
-  console.log(chalk.bold.yellow('\n ➤ Add site\n'));
+  console.log(chalk.bold.yellow(`\n ${Glyph.Arrow} Add site\n`));
 
   const siteName = (await input({
     message: 'Site name (FQDN):',
@@ -223,7 +224,7 @@ export async function removeSite(config: Config, sites: SiteRecord[]): Promise<S
     return sites;
   }
 
-  console.log(chalk.bold.yellow('\n ➤ Remove site\n'));
+  console.log(chalk.bold.yellow(`\n ${Glyph.Arrow} Remove site\n`));
 
   const siteName = await select<string | null>({
     message: 'Which site should be removed?',
@@ -310,7 +311,7 @@ export async function removeSite(config: Config, sites: SiteRecord[]): Promise<S
  * Returns the number of certificates that could not be brought up to date.
  */
 export async function runRenewalCheck(config: Config, sites: SiteRecord[]): Promise<number> {
-  console.log(chalk.bold.yellow('\n ➤ Renewal check:'));
+  console.log(chalk.bold.yellow(`\n ${Glyph.Arrow} Renewal check:`));
 
   if (sites.length === 0) {
     console.log(chalk.gray('  (no sites registered yet)'));
@@ -334,7 +335,7 @@ export async function runRenewalCheck(config: Config, sites: SiteRecord[]): Prom
 
     // Healthy and not due yet — nothing to do
     if (certificate !== null && days !== null && days > config.RENEW_BEFORE_DAYS) {
-      console.log(` ${chalk.green('●')} ${certDomain} — ok, expires ${formatExpiryDate(certificate)} (${days} days)`);
+      console.log(` ${chalk.green(Glyph.Bullet)} ${certDomain} — ok, expires ${formatExpiryDate(certificate)} (${days} days)`);
       continue;
     }
 
@@ -348,7 +349,7 @@ export async function runRenewalCheck(config: Config, sites: SiteRecord[]): Prom
       ? 'DNS-01'
       : sitesUsingCert[0].challengeType;
 
-    console.log(` ${chalk.yellow('●')} ${certDomain} — ${reason}, renewing via ${challengeType}...`);
+    console.log(` ${chalk.yellow(Glyph.Bullet)} ${certDomain} — ${reason}, renewing via ${challengeType}...`);
 
     try {
       if (challengeType === 'DNS-01') {
@@ -369,10 +370,10 @@ export async function runRenewalCheck(config: Config, sites: SiteRecord[]): Prom
       }
 
       const renewed = await readStoredCertificate(config, certDomain);
-      console.log(` ${chalk.green('●')} ${certDomain} — renewed, now expires ${renewed ? formatExpiryDate(renewed) : 'unknown'}`);
+      console.log(` ${chalk.green(Glyph.Bullet)} ${certDomain} — renewed, now expires ${renewed ? formatExpiryDate(renewed) : 'unknown'}`);
     }
     catch (error) {
-      console.log(` ${chalk.red('●')} ${certDomain} — renewal failed: ${(error as Error).message}`);
+      console.log(` ${chalk.red(Glyph.Bullet)} ${certDomain} — renewal failed: ${(error as Error).message}`);
       failureCount += 1;
     }
   }
