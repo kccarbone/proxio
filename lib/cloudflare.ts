@@ -1,3 +1,4 @@
+import type { Logger } from 'bark-logger';
 import type { Config } from './config.ts';
 
 /**
@@ -40,30 +41,30 @@ export function zoneCandidates(domain: string): string[] {
 }
 
 /** Find the Cloudflare zone that a domain belongs to */
-export async function findZoneId(config: Config, domain: string): Promise<string> {
+export async function findZoneId(config: Config, log: Logger, domain: string): Promise<string> {
   for (const candidate of zoneCandidates(domain)) {
-    const zones = await apiRequest(config, 'GET', `/zones?name=${candidate}&status=active`);
+    const zones = await apiRequest(config, log, 'GET', `/zones?name=${candidate}&status=active`);
 
     if (Array.isArray(zones) && zones.length > 0) {
       return zones[0].id;
     }
   }
 
-  throw new Error(
-    `No Cloudflare zone found for ${domain} — check that the API token has access to this zone.`
-  );
+  log.error(`No Cloudflare zone found for ${domain} — check that the API token has access to this zone.`);
+  throw new Error(`No Cloudflare zone found for ${domain} — check that the API token has access to this zone.`);
 }
 
 /** Create a TXT record (used for the _acme-challenge record during DNS-01 verification) */
 export async function createTxtRecord(
   config: Config,
+  log: Logger,
   domain: string,
   recordName: string,
   content: string,
 ): Promise<CreatedTxtRecord> {
-  const zoneId = await findZoneId(config, domain);
+  const zoneId = await findZoneId(config, log, domain);
 
-  const record = await apiRequest(config, 'POST', `/zones/${zoneId}/dns_records`, {
+  const record = await apiRequest(config, log, 'POST', `/zones/${zoneId}/dns_records`, {
     type: 'TXT',
     name: recordName,
     content,
@@ -75,12 +76,12 @@ export async function createTxtRecord(
 }
 
 /** Delete a TXT record that was created for a DNS-01 challenge */
-export async function deleteTxtRecord(config: Config, record: CreatedTxtRecord): Promise<void> {
-  await apiRequest(config, 'DELETE', `/zones/${record.zoneId}/dns_records/${record.recordId}`);
+export async function deleteTxtRecord(config: Config, log: Logger, record: CreatedTxtRecord): Promise<void> {
+  await apiRequest(config, log, 'DELETE', `/zones/${record.zoneId}/dns_records/${record.recordId}`);
 }
 
 /** Call the Cloudflare API and unwrap its standard response envelope */
-async function apiRequest(config: Config, method: string, path: string, body?: object) {
+async function apiRequest(config: Config, log: Logger, method: string, path: string, body?: object) {
   assertCloudflareConfigured(config);
 
   const response = await fetch(`${API_BASE}${path}`, {
@@ -101,6 +102,7 @@ async function apiRequest(config: Config, method: string, path: string, body?: o
   if (!response.ok || payload?.success !== true) {
     const details = payload?.errors?.map((error) => error.message).join('; ')
       || `HTTP ${response.status}`;
+    log.error(`Cloudflare API error (${method} ${path}): ${details}`);
     throw new Error(`Cloudflare API error (${method} ${path}): ${details}`);
   }
 

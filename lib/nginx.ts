@@ -3,6 +3,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { getCertPaths } from './certs.ts';
+import type { Logger } from 'bark-logger';
 import type { Config } from './config.ts';
 import type { SiteRecord } from './sites.ts';
 
@@ -33,17 +34,18 @@ export async function isNginxRunning(): Promise<boolean> {
 }
 
 /** Ask nginx to validate its full configuration; throws with nginx's output when it is broken */
-export async function assertNginxConfigOk(): Promise<void> {
+export async function assertNginxConfigOk(log: Logger): Promise<void> {
   try {
     await run('nginx', ['-t']);
   }
   catch (error) {
+    log.error(`nginx rejected the configuration:\n${describeExecError(error)}`);
     throw new Error(`nginx rejected the configuration:\n${describeExecError(error)}`);
   }
 }
 
 /** Gracefully reload nginx so config/certificate changes take effect */
-export async function reloadNginx(): Promise<void> {
+export async function reloadNginx(log: Logger): Promise<void> {
   try {
     if (process.platform === 'darwin') {
       await run('brew', ['services', 'restart', 'nginx']);
@@ -53,6 +55,7 @@ export async function reloadNginx(): Promise<void> {
     }
   }
   catch (error) {
+    log.error(`Failed to reload nginx:\n${describeExecError(error)}`);
     throw new Error(`Failed to reload nginx:\n${describeExecError(error)}`);
   }
 }
@@ -160,7 +163,7 @@ server {
  * If nginx rejects the new config, the previous file is restored
  * (or removed if this was a brand new site) before re-throwing.
  */
-export async function applySiteConfig(config: Config, siteName: string, contents: string): Promise<void> {
+export async function applySiteConfig(config: Config, log: Logger, siteName: string, contents: string): Promise<void> {
   const filePath = siteConfigPath(config, siteName);
   let previousContents: string | null = null;
 
@@ -171,11 +174,10 @@ export async function applySiteConfig(config: Config, siteName: string, contents
     previousContents = null;
   }
 
-  console.log(`!! Writing config to: ${filePath}`);
   await fs.writeFile(filePath, contents, 'utf8');
 
   try {
-    await assertNginxConfigOk();
+    await assertNginxConfigOk(log);
   }
   catch (error) {
     // Roll back so nginx is not left with a broken config on disk
@@ -189,7 +191,7 @@ export async function applySiteConfig(config: Config, siteName: string, contents
     throw error;
   }
 
-  await reloadNginx();
+  await reloadNginx(log);
 }
 
 /** Delete a site's nginx config file (returns false when there was nothing to delete) */

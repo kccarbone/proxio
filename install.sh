@@ -45,6 +45,7 @@ case "$(uname -s)" in
       exit 1
     fi
     PLATFORM='debian'
+    DEFAULT_LOG_DIR='/var/log/local/proxio'
     DEFAULT_SITES_FILE='/usr/local/proxio/sites.json'
     DEFAULT_NGINX_DIR='/etc/nginx/sites-enabled'
     DEFAULT_CERT_DIR='/etc/nginx/certs'
@@ -55,6 +56,7 @@ case "$(uname -s)" in
       exit 1
     fi
     PLATFORM='mac'
+    DEFAULT_LOG_DIR="$HOME/.proxio/logs"
     DEFAULT_SITES_FILE="$HOME/.proxio/sites.json"
     DEFAULT_NGINX_DIR="$(brew --prefix)/etc/nginx/servers"
     DEFAULT_CERT_DIR="$(brew --prefix)/etc/nginx/certs"
@@ -131,6 +133,7 @@ if [ "$CREATE_ENV" = 'yes' ]; then
   ZEROSSL_EAB_KID="$(ask 'ZeroSSL EAB KID' '')"
   ZEROSSL_EAB_HMAC_KEY="$(ask 'ZeroSSL EAB HMAC key' '')"
   CLOUDFLARE_API_TOKEN="$(ask 'Cloudflare API token (for DNS-01)' '')"
+  LOG_DIR="$(ask 'Sites registry file' "$DEFAULT_LOG_DIR")"
   PROXY_SITES_FILE="$(ask 'Sites registry file' "$DEFAULT_SITES_FILE")"
   NGINX_SITES_DIR="$(ask 'Nginx sites directory' "$DEFAULT_NGINX_DIR")"
   CERT_DIR="$(ask 'Certificate directory' "$DEFAULT_CERT_DIR")"
@@ -138,11 +141,13 @@ if [ "$CREATE_ENV" = 'yes' ]; then
   ZEROSSL_ACME_URL="$(ask 'ZeroSSL ACME directory URL' 'https://acme.zerossl.com/v2/DV90')"
 
   # Write the file with node so every value is properly JSON-escaped
-  PROXIO_ACME_EMAIL="$ACME_EMAIL" \
+  LOG_LEVEL="INFO" \
+  LOG_DIR="$LOG_DIR" \
   PROXIO_SITES_FILE="$PROXY_SITES_FILE" \
   PROXIO_NGINX_DIR="$NGINX_SITES_DIR" \
   PROXIO_CERT_DIR="$CERT_DIR" \
   PROXIO_RENEW_DAYS="$RENEW_BEFORE_DAYS" \
+  PROXIO_ACME_EMAIL="$ACME_EMAIL" \
   PROXIO_ACME_URL="$ZEROSSL_ACME_URL" \
   PROXIO_EAB_KID="$ZEROSSL_EAB_KID" \
   PROXIO_EAB_HMAC="$ZEROSSL_EAB_HMAC_KEY" \
@@ -151,10 +156,12 @@ if [ "$CREATE_ENV" = 'yes' ]; then
     const fs = require("node:fs");
 
     const settings = {
-      ACME_EMAIL: process.env.PROXIO_ACME_EMAIL || "",
+      LOG_LEVEL: process.env.LOG_LEVEL || "",
+      LOG_DIR: process.env.LOG_DIR || "",
       PROXY_SITES_FILE: process.env.PROXIO_SITES_FILE || "",
       NGINX_SITES_DIR: process.env.PROXIO_NGINX_DIR || "",
       CERT_DIR: process.env.PROXIO_CERT_DIR || "",
+      ACME_EMAIL: process.env.PROXIO_ACME_EMAIL || "",
       RENEW_BEFORE_DAYS: Number(process.env.PROXIO_RENEW_DAYS) || 30,
       ZEROSSL_ACME_URL: process.env.PROXIO_ACME_URL || "",
       ZEROSSL_EAB_KID: process.env.PROXIO_EAB_KID || "",

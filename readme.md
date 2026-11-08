@@ -26,10 +26,12 @@ Prefer to do it by hand? Run `npm install`, copy `env.example.json` to
 
 | Setting | Description |
 | --- | --- |
-| `ACME_EMAIL` | Email address to attach to the ACME account |
+| `LOG_LEVEL` | Log level for this instance of the app |
+| `LOG_DIR` | Directory in which log files will be written |
 | `PROXY_SITES_FILE` | Where proxio keeps its registry of sites |
 | `NGINX_SITES_DIR` | Directory nginx loads site configs from |
 | `CERT_DIR` | Where certificates and keys are stored |
+| `ACME_EMAIL` | Email address to attach to the ACME account |
 | `RENEW_BEFORE_DAYS` | Renew certificates with fewer than this many days left |
 | `ZEROSSL_ACME_URL` | ZeroSSL's ACME directory URL (leave the default) |
 | `ZEROSSL_EAB_KID` | EAB KID from the ZeroSSL dashboard |

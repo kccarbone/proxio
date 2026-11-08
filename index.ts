@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import { stdout } from 'node:process';
 import { spawnSync } from 'node:child_process';
 import chalk from 'chalk';
+import * as bark from 'bark-logger';
 import Glyph from './lib/glyphs.ts';
 import InteractiveSession from './lib/interactive.ts';
 import { select } from '@inquirer/prompts';
@@ -19,23 +20,30 @@ if (process.platform === 'linux' && typeof process.getuid === 'function' && proc
   process.exit(elevated.status ?? 1);
 }
 
-//console.log(chalk.black(`\n${chalk.bgBlue('/')}${chalk.bgMagenta('/')}${chalk.bgRed('/')}${chalk.bgWhite(' Proxio ')}${chalk.bgRed('/')}${chalk.bgMagenta('/')}${chalk.bgBlue('/')}\n`));
-
 async function main(): Promise<void> {
   const config = await loadConfig();
-  let sites = await loadSites(config);
 
-  // Make sure the certificate folder exists before anything tries to use it
+  // Create required directories
+  await fs.mkdir(config.LOG_DIR, { recursive: true, mode: 0o755 });
   await fs.mkdir(config.CERT_DIR, { recursive: true, mode: 0o755 });
+
+  // Configure logger
+  bark.config.threshold = config.LOG_LEVEL;
+  bark.config.actions = [bark.printToFile(`${config.LOG_DIR}/{datestamp}.log`)];
+  const log = bark.getLogger('main');
+
+  // Load registered sites
+  let sites = await loadSites(config, log);
 
   // Headless mode for cron: `node index.ts renew`
   if (process.argv.includes('renew')) {
-    const failures = await runRenewalCheck(config, sites);
+    const failures = await runRenewalCheck(config, log, sites);
     process.exit(failures > 0 ? 1 : 0);
   }
 
   // List current sites
   console.log('');
+  console.log(`   ${chalk.bgBlackBright.black('/Proxio/')}`);
   await printSiteList(config, sites);
   console.log('');
   await printSystemStatus();
@@ -53,15 +61,15 @@ async function main(): Promise<void> {
 
   session.onChar('A', () => {
     endSession();
-    addSite(config, sites).catch(handleError);
+    addSite(config, log, sites).catch(handleError);
   });
   session.onChar('D', () => {
     endSession();
-    removeSite(config, sites).catch(handleError);
+    removeSite(config, log, sites).catch(handleError);
   });
   session.onChar('R', () => {
     endSession();
-    runRenewalCheck(config, sites).catch(handleError);
+    runRenewalCheck(config, log, sites).catch(handleError);
   });
   session.onChar('Q', () => {
     endSession();
@@ -83,66 +91,3 @@ function handleError(error: Error) {
 
 // Main thread
 main().catch(handleError);
-
-
-
-
-async function OLDmain(): Promise<void> {
-  const config = await loadConfig();
-  let sites = await loadSites(config);
-
-  // Make sure the certificate folder exists before anything tries to use it
-  await fs.mkdir(config.CERT_DIR, { recursive: true, mode: 0o755 });
-
-  // Headless mode for cron: `node index.ts renew`
-  if (process.argv.includes('renew')) {
-    const failures = await runRenewalCheck(config, sites);
-    process.exit(failures > 0 ? 1 : 0);
-  }
-
-  // Interactive menu loop
-  while (true) {
-    console.log('');
-    await printSiteList(config, sites);
-    console.log('');
-    await printSystemStatus();
-    console.log('');
-
-
-    const action = await select({
-      message: 'What do you want to do?',
-      choices: [
-        { name: 'Add site', value: 'add' },
-        { name: 'Remove site', value: 'remove' },
-        { name: 'Run renewal check', value: 'renew' },
-        { name: 'Quit', value: 'quit' },
-      ],
-    });
-
-    if (action === 'quit') {
-      break;
-    }
-
-    try {
-      if (action === 'add') {
-        sites = await addSite(config, sites);
-      }
-      else if (action === 'remove') {
-        sites = await removeSite(config, sites);
-      }
-      else if (action === 'renew') {
-        await runRenewalCheck(config, sites);
-      }
-    }
-    catch (error) {
-      // Ctrl+C inside a prompt should quit, any other error returns to the menu
-      if (error instanceof Error && error.name === 'ExitPromptError') {
-        throw error;
-      }
-
-      console.log(`\n${Glyph.Fail} ${chalk.bold((error as Error).message)}`);
-    }
-  }
-
-  console.log('bye!');
-}

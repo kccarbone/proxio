@@ -4,6 +4,7 @@ import acme from 'acme-client';
 import { createTxtRecord, deleteTxtRecord } from './cloudflare.ts';
 import { ACME_CHALLENGE_DIR } from './nginx.ts';
 import type { CreatedTxtRecord } from './cloudflare.ts';
+import type { Logger } from 'bark-logger';
 import type { Config } from './config.ts';
 import type { ChallengeType } from './sites.ts';
 
@@ -47,6 +48,7 @@ async function loadOrCreateAccountKey(config: Config): Promise<string> {
  */
 export async function requestCertificate(
   config: Config,
+  log: Logger,
   certDomain: string,
   challengeType: ChallengeType,
 ): Promise<IssuedCertificate> {
@@ -92,11 +94,12 @@ export async function requestCertificate(
         // so the record lands at _acme-challenge.example.com either way
         const domain = authz.identifier.value;
         const recordName = `_acme-challenge.${domain}`;
-        const record = await createTxtRecord(config, domain, recordName, keyAuthorization);
+        const record = await createTxtRecord(config, log, domain, recordName, keyAuthorization);
         createdDnsRecords.set(challenge.token, record);
         return;
       }
 
+      log.error(`Unsupported challenge type: ${(challenge as { type: string }).type}`);
       throw new Error(`Unsupported challenge type: ${(challenge as { type: string }).type}`);
     },
 
@@ -111,7 +114,7 @@ export async function requestCertificate(
         const record = createdDnsRecords.get(challenge.token);
 
         if (record !== undefined) {
-          await deleteTxtRecord(config, record);
+          await deleteTxtRecord(config, log, record);
         }
       }
     },

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { Logger } from 'bark-logger';
 import type { Config } from './config.ts';
 
 /**
@@ -28,7 +29,7 @@ export interface SiteRecord {
 }
 
 /** Read the list of registered sites, creating an empty file on first run */
-export async function loadSites(config: Config): Promise<SiteRecord[]> {
+export async function loadSites(config: Config, log: Logger): Promise<SiteRecord[]> {
   let rawText: string;
 
   try {
@@ -47,15 +48,18 @@ export async function loadSites(config: Config): Promise<SiteRecord[]> {
     parsed = JSON.parse(rawText);
   }
   catch {
+    log.error(`Sites file is not valid JSON: ${config.PROXY_SITES_FILE}`);
     throw new Error(`Sites file is not valid JSON: ${config.PROXY_SITES_FILE}`);
   }
 
   if (!Array.isArray(parsed)) {
+    log.error(`Sites file should contain a JSON array: ${config.PROXY_SITES_FILE}`);
     throw new Error(`Sites file should contain a JSON array: ${config.PROXY_SITES_FILE}`);
   }
 
   for (const entry of parsed) {
     if (typeof entry?.siteName !== 'string' || typeof entry?.certDomain !== 'string') {
+      log.error(`Sites file has a malformed entry: ${config.PROXY_SITES_FILE}`);
       throw new Error(`Sites file has a malformed entry: ${config.PROXY_SITES_FILE}`);
     }
 
@@ -65,10 +69,8 @@ export async function loadSites(config: Config): Promise<SiteRecord[]> {
     }
 
     if (entry.challengeType !== 'HTTP-01' && entry.challengeType !== 'DNS-01') {
-      throw new Error(
-        `Sites file entry for "${entry.siteName}" has an unknown challengeType `
-        + `"${entry.challengeType}" — expected "HTTP-01" or "DNS-01" (${config.PROXY_SITES_FILE})`
-      );
+      log.error(`Sites file entry for "${entry.siteName}" has an unknown challengeType "${entry.challengeType}" — expected "HTTP-01" or "DNS-01" (${config.PROXY_SITES_FILE})`);
+      throw new Error(`Sites file entry for "${entry.siteName}" has an unknown challengeType "${entry.challengeType}" — expected "HTTP-01" or "DNS-01" (${config.PROXY_SITES_FILE})`);
     }
   }
 

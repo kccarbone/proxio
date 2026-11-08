@@ -1,10 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { Levels } from 'bark-logger';
 
 /** Shape of the env.json file that lives in the project root (copy env.example.json to get started). */
 export interface Config {
-  /** Email address to attach to the ACME account */
-  ACME_EMAIL: string;
+  /** Log level for this instance of the app */
+  LOG_LEVEL: number;
+  /** Directory in which log files will be written */
+  LOG_DIR: string;
   /** JSON file where proxio keeps its list of registered sites */
   PROXY_SITES_FILE: string;
   /** Directory that nginx loads site configs from */
@@ -13,6 +16,8 @@ export interface Config {
   CERT_DIR: string;
   /** Renew a certificate once it has fewer than this many days left */
   RENEW_BEFORE_DAYS: number;
+  /** Email address to attach to the ACME account */
+  ACME_EMAIL: string;
   /** ACME directory URL for ZeroSSL */
   ZEROSSL_ACME_URL: string;
   /** "EAB KID" from the ZeroSSL dashboard (Developer section) */
@@ -55,11 +60,13 @@ export async function loadConfig(): Promise<Config> {
   }
 
   return {
-    ACME_EMAIL: requireString(parsed, 'ACME_EMAIL'),
+    LOG_LEVEL: requireLevel(parsed, 'LOG_LEVEL'),
+    LOG_DIR: requireString(parsed, 'LOG_DIR'),
     PROXY_SITES_FILE: requireString(parsed, 'PROXY_SITES_FILE'),
     NGINX_SITES_DIR: requireString(parsed, 'NGINX_SITES_DIR'),
     CERT_DIR: requireString(parsed, 'CERT_DIR'),
     RENEW_BEFORE_DAYS: requirePositiveNumber(parsed, 'RENEW_BEFORE_DAYS'),
+    ACME_EMAIL: requireString(parsed, 'ACME_EMAIL'),
     ZEROSSL_ACME_URL: requireString(parsed, 'ZEROSSL_ACME_URL'),
     ZEROSSL_EAB_KID: requireString(parsed, 'ZEROSSL_EAB_KID'),
     ZEROSSL_EAB_HMAC_KEY: requireString(parsed, 'ZEROSSL_EAB_HMAC_KEY'),
@@ -102,4 +109,20 @@ function requirePositiveNumber(parsed: Record<string, unknown>, key: string): nu
   }
 
   return value;
+}
+
+/** Pull a required log level (number) out of the parsed env file */
+function requireLevel(parsed: Record<string, unknown>, key: string): number {
+  const value = requireString(parsed, key);
+
+  if (!Object.hasOwn(Levels, value)) {
+    throw new Error(`Invalid log level: "${value}"`);
+  }
+
+  const level = Levels[value as keyof typeof Levels];
+  if (typeof level !== 'number') {
+    throw new Error(`Invalid log level: "${value}"`);
+  }
+
+  return level;
 }

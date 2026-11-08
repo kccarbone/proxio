@@ -22,6 +22,7 @@ import {
   siteConfigExists,
 } from './nginx.ts';
 import { saveSites } from './sites.ts';
+import type { Logger } from 'bark-logger';
 import type { Config } from './config.ts';
 import type { ChallengeType, SiteRecord } from './sites.ts';
 
@@ -42,7 +43,7 @@ const defaultTargetPort = undefined;
 /*  Add site                                                          */
 /* ------------------------------------------------------------------ */
 
-export async function addSite(config: Config, sites: SiteRecord[]): Promise<SiteRecord[]> {
+export async function addSite(config: Config, log: Logger, sites: SiteRecord[]): Promise<SiteRecord[]> {
   console.log(chalk.bold.yellow(`\n ${Glyph.Arrow} Add site\n`));
 
   const siteName = (await input({
@@ -153,19 +154,24 @@ export async function addSite(config: Config, sites: SiteRecord[]): Promise<Site
   };
 
   console.log('');
+  log.info(`Adding new site: ${siteName}`);
 
   // Step 1: make sure a usable certificate exists (reuse or request a new one)
-  await ensureCertificate(config, siteName, certDomain, challengeType);
+  await ensureCertificate(config, log, siteName, certDomain, challengeType);
 
   // Step 2: write the reverse-proxy config and reload nginx
   step('Writing nginx site config...');
-  await applySiteConfig(config, siteName, buildSiteConfig(config, newSite));
+  log.debug('[system] Writing nginx site config');
+
+  await applySiteConfig(config, log, siteName, buildSiteConfig(config, newSite));
   stepDone('nginx configured and reloaded');
+  log.debug('[system] nginx configured and reloaded');
 
   // Step 3: remember the site so future runs can validate and renew it
   const updatedSites = [...sites, newSite];
   await saveSites(config, updatedSites);
   stepDone(`Site registered — https://${siteName} now forwards to ${targetHost}:${targetPort}`);
+  log.info(`Site registered — https://${siteName} now forwards to ${targetHost}:${targetPort}`);
 
   return updatedSites;
 }
@@ -176,6 +182,7 @@ export async function addSite(config: Config, sites: SiteRecord[]): Promise<Site
  */
 async function ensureCertificate(
   config: Config,
+  log: Logger,
   siteName: string,
   certDomain: string,
   challengeType: ChallengeType,
@@ -183,6 +190,7 @@ async function ensureCertificate(
   const existing = await readStoredCertificate(config, certDomain);
 
   if (existing !== null && certificateCovers(existing, siteName) && daysUntilExpiry(existing) >= 0) {
+    log.debug(`[${certDomain}] Found existing certificate`);
     stepSkip(`Found existing certificate for ${certDomain} — expires ${formatExpiryDate(existing)}`);
     return;
   }
@@ -201,16 +209,19 @@ async function ensureCertificate(
     // Make sure nginx can answer the HTTP-01 challenge for this domain.
     // If the site has no config yet, install a temporary http-only one.
     if (!(await siteConfigExists(config, certDomain))) {
+      log.debug(`[${certDomain}] Preparing nginx to answer the ACME challenge...`);
       step('Preparing nginx to answer the ACME challenge...');
-      await applySiteConfig(config, certDomain, buildChallengeOnlyConfig(certDomain));
+      await applySiteConfig(config, log, certDomain, buildChallengeOnlyConfig(certDomain));
     }
   }
 
+  log.debug(`[${certDomain}] Requesting certificate from ZeroSSL via ${challengeType}`);
   step(`Requesting certificate for ${certDomain} from ZeroSSL via ${challengeType} (this can take a minute)...`);
-  const issued = await requestCertificate(config, certDomain, challengeType);
+  const issued = await requestCertificate(config, log, certDomain, challengeType);
   await saveCertificateFiles(config, certDomain, issued.privateKeyPem, issued.certificateChainPem);
 
   const info = await readStoredCertificate(config, certDomain);
+  log.debug(`[${certDomain}] Certificate issued — expires ${info ? formatExpiryDate(info) : 'unknown'}`);
   stepDone(`Certificate issued — expires ${info ? formatExpiryDate(info) : 'unknown'}`);
 }
 
@@ -218,7 +229,7 @@ async function ensureCertificate(
 /*  Remove site                                                       */
 /* ------------------------------------------------------------------ */
 
-export async function removeSite(config: Config, sites: SiteRecord[]): Promise<SiteRecord[]> {
+export async function removeSite(config: Config, log: Logger, sites: SiteRecord[]): Promise<SiteRecord[]> {
   if (sites.length === 0) {
     console.log(chalk.gray('\nThere are no sites to remove.'));
     return sites;
@@ -254,13 +265,15 @@ export async function removeSite(config: Config, sites: SiteRecord[]): Promise<S
   }
 
   console.log('');
+  log.info(`Removing site: ${site.siteName}`);
 
   // Remove the nginx config and reload
   if (await removeSiteConfig(config, site.siteName)) {
     stepDone('Removed nginx site config');
+    log.debug(`[${site.siteName}] Site removed from nginx config`);
 
     try {
-      await reloadNginx();
+      await reloadNginx(log);
       stepDone('nginx reloaded');
     }
     catch (error) {
@@ -269,34 +282,43 @@ export async function removeSite(config: Config, sites: SiteRecord[]): Promise<S
   }
   else {
     stepSkip('No nginx config found for this site');
+    log.debug(`[${site.siteName}] No nginx config found for this site`);
   }
 
   // Forget the site
   const updatedSites = sites.filter((entry) => entry.siteName !== site.siteName);
   await saveSites(config, updatedSites);
   stepDone('Removed from the sites registry');
+  log.debug(`[${site.siteName}] Site removed from sites registry`);
 
   // Clean up the certificate, but only when it is expired AND no other site uses it
   const stillInUse = updatedSites.some((entry) => entry.certDomain === site.certDomain);
 
   if (stillInUse) {
-    stepSkip(`Keeping certificate for ${site.certDomain} (still used by another site)`);
+    stepSkip(`Keeping certificate for ${site.certDomain} (still in use)`);
+    log.debug(`[${site.siteName}] Keeping certificate for ${site.certDomain} (still in use)`);
+    log.info(`Site removed: ${site.siteName}`);
     return updatedSites;
   }
 
   const certificate = await readStoredCertificate(config, site.certDomain);
 
   if (certificate === null) {
+    log.info(`Site removed: ${site.siteName}`);
     return updatedSites;
   }
 
   if (daysUntilExpiry(certificate) < 0) {
     await deleteCertificateFiles(config, site.certDomain);
     stepDone(`Deleted expired certificate for ${site.certDomain}`);
+    log.warn(`Deleted expired certificate for ${site.certDomain}`);
   }
   else {
     stepSkip(`Keeping certificate for ${site.certDomain} (valid until ${formatExpiryDate(certificate)})`);
+    log.warn(`Keeping certificate for ${site.certDomain} (valid until ${formatExpiryDate(certificate)})`);
   }
+
+  log.info(`Site removed: ${site.siteName}`);
 
   return updatedSites;
 }
@@ -310,8 +332,9 @@ export async function removeSite(config: Config, sites: SiteRecord[]): Promise<S
  * missing, expired, or within RENEW_BEFORE_DAYS of expiring.
  * Returns the number of certificates that could not be brought up to date.
  */
-export async function runRenewalCheck(config: Config, sites: SiteRecord[]): Promise<number> {
+export async function runRenewalCheck(config: Config, log: Logger, sites: SiteRecord[]): Promise<number> {
   console.log(chalk.bold.yellow(`\n ${Glyph.Arrow} Renewal check:`));
+  log.debug('Starting renewal check');
 
   if (sites.length === 0) {
     console.log(chalk.gray('  (no sites registered yet)'));
@@ -335,13 +358,14 @@ export async function runRenewalCheck(config: Config, sites: SiteRecord[]): Prom
 
     // Healthy and not due yet — nothing to do
     if (certificate !== null && days !== null && days > config.RENEW_BEFORE_DAYS) {
+      log.info(`[${certDomain}] Renewal check: OK - Expires in ${days} days`);
       console.log(` ${chalk.green(Glyph.Bullet)} ${certDomain} — ok, expires ${formatExpiryDate(certificate)} (${days} days)`);
       continue;
     }
 
-    const reason = certificate === null ? 'no certificate found'
-      : days !== null && days < 0 ? `expired ${formatExpiryDate(certificate)}`
-      : `expires in ${days} days`;
+    const reason = certificate === null ? 'No certificate found'
+      : days !== null && days < 0 ? `Expired ${formatExpiryDate(certificate)}`
+      : `Expires in ${days} days`;
 
     // A wildcard cert can only be verified with DNS-01; otherwise every site in
     // the group is the same single hostname, so the first record's choice applies
@@ -349,6 +373,7 @@ export async function runRenewalCheck(config: Config, sites: SiteRecord[]): Prom
       ? 'DNS-01'
       : sitesUsingCert[0].challengeType;
 
+    log.info(`[${certDomain}] Renewal check: ${reason}, renewing via ${challengeType}...`);
     console.log(` ${chalk.yellow(Glyph.Bullet)} ${certDomain} — ${reason}, renewing via ${challengeType}...`);
 
     try {
@@ -357,26 +382,29 @@ export async function runRenewalCheck(config: Config, sites: SiteRecord[]): Prom
       }
       else if (!(await siteConfigExists(config, certDomain))) {
         // Make sure nginx can answer the HTTP-01 challenge for this domain
-        await applySiteConfig(config, certDomain, buildChallengeOnlyConfig(certDomain));
+        await applySiteConfig(config, log, certDomain, buildChallengeOnlyConfig(certDomain));
       }
 
-      const issued = await requestCertificate(config, certDomain, challengeType);
+      const issued = await requestCertificate(config, log, certDomain, challengeType);
       await saveCertificateFiles(config, certDomain, issued.privateKeyPem, issued.certificateChainPem);
 
       // Rewrite the config for every site using this certificate and reload
       // nginx so it picks up the new files (this also repairs missing configs)
       for (const site of sitesUsingCert) {
-        await applySiteConfig(config, site.siteName, buildSiteConfig(config, site));
+        await applySiteConfig(config, log, site.siteName, buildSiteConfig(config, site));
       }
 
       const renewed = await readStoredCertificate(config, certDomain);
+      log.info(`[${certDomain}] Renewal complete - Now expires ${renewed ? formatExpiryDate(renewed) : 'unknown'}`);
       console.log(` ${chalk.green(Glyph.Bullet)} ${certDomain} — renewed, now expires ${renewed ? formatExpiryDate(renewed) : 'unknown'}`);
     }
     catch (error) {
+      log.error(`[${certDomain}] Renewal failed: ${(error as Error).message}`);
       console.log(` ${chalk.red(Glyph.Bullet)} ${certDomain} — renewal failed: ${(error as Error).message}`);
       failureCount += 1;
     }
   }
 
+  log.debug(`Renewal check complete (${failureCount})`);
   return failureCount;
 }
